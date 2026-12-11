@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="BotRunner/BotRunner.csproj" />
+  <Project Path="RollDiceBot/RollDiceBot.csproj" />
+</Solution>

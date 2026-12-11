@@ -1,0 +1,16 @@
+{
+  "name": "roll",
+  "description": "Roll some dice",
+  "options": [
+    {
+      "name": "quantity",
+      "description": "Number of dice to roll (1-100)",
+      "type": 4
+    },
+    {
+      "name": "sides",
+      "description": "Number of sides on each dice (1-100)",
+      "type": 4
+    }
+  ]
+}
