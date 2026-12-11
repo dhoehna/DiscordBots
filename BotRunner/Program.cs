@@ -9,7 +9,9 @@ internal class Program
 {
     private const int MaxConnectionAttempts = 3;
 
-    private const string ApplicationId = "1576427431689195700";
+    private const string ApplicationIdName = "PolyBotApplicationId";
+
+    private static string ApplicationId;
 
     private const string BotTokenName = "PolyBotToken";
 
@@ -19,6 +21,9 @@ internal class Program
     {        
         BotToken = Environment.GetEnvironmentVariable(BotTokenName, EnvironmentVariableTarget.User)
             ?? throw new Exception($"Unable to get the token.  EV searched for {BotTokenName}");
+
+        ApplicationId = Environment.GetEnvironmentVariable(ApplicationIdName, EnvironmentVariableTarget.User)
+            ?? throw new Exception($"Unable to get the application id.  EV searched for {ApplicationIdName}");
 
         var wssConnectionString = GetWssUrl();
         var rollDiceBot = new Bot(wssConnectionString, BotToken)
