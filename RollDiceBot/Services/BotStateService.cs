@@ -74,7 +74,8 @@ internal class BotStateService : IResponseHandler
                 HandleRollDiceEvent(message);
                 break;
             default:
-                throw new Exception($"{nameof(BotStateService)} does not know how to handle event {eventType}");
+                Console.WriteLine($"Will not handle event {eventType}");
+                break;
         }
     }
 
