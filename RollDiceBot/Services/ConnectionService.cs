@@ -23,12 +23,16 @@ internal class ConnectionService : IResponseHandler
 
     public CancellationToken CancellationToken { get; private set; } = new CancellationTokenSource().Token;
 
+    private readonly LoggingService _loggingService;
+
     public ConnectionService(
         string wssConnectionString,
-        BotStateService botState)
+        BotStateService botState,
+        LoggingService loggingService)
     {
         _wssConnectionString = wssConnectionString;
         _botState = botState;
+        _loggingService = loggingService;
     }
 
     public List<int> HandledOpCodes()
@@ -50,6 +54,7 @@ internal class ConnectionService : IResponseHandler
     {
         IsConnected = false;
         CanResume = false;
+        _loggingService.LogMessage($"Disconnecting because {reason}");
         DiscordConnection.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken).Wait();
     }
 
@@ -75,7 +80,7 @@ internal class ConnectionService : IResponseHandler
 
         if (timesWaited >= interationsToWait)
         {
-            Console.WriteLine("Unable to connect to server");
+            _loggingService.LogException("Unable to connect to server");
             return;
         }
 
@@ -120,13 +125,14 @@ internal class ConnectionService : IResponseHandler
                 HandleInvalidSessionRequest(message);
                 break;
             default:
-                throw new Exception($"{nameof(HandleMessage)} does not know how to handle opcode {opcode}");
+                _loggingService.LogException($"{nameof(HandleMessage)} does not know how to handle opcode {opcode}");
+                break;
         }
     }
 
     private void HandleReconnectRequest(string message)
     {
-        Console.WriteLine("Got a request to reconnect.");
+        _loggingService.LogMessage("Got a request to reconnect.");
         CanResume = true;
         _websocketCloseCode = 1000;
         _websocketCloseReason = $"Discord asked for a reconnection.";
@@ -136,9 +142,15 @@ internal class ConnectionService : IResponseHandler
 
     private void HandleInvalidSessionRequest(string message)
     {
-        Console.WriteLine("Got an invalid session.");
-        var invalidSessionRequest = JsonConvert.DeserializeObject<ReconnectObjects.InvalidSession>(message)
-            ?? throw new Exception($"{nameof(ConnectionService)} can not deserialize the invalid session message");
+        _loggingService.LogMessage("Got an invalid session.");
+        var invalidSessionRequest = JsonConvert.DeserializeObject<ReconnectObjects.InvalidSession>(message);
+
+        if(invalidSessionRequest is null)
+        {
+            _loggingService.LogException($"{nameof(ConnectionService)} can not deserialize the invalid session message");
+            return;
+        }
+
         CanResume = invalidSessionRequest.CanReconnect;
         _websocketCloseCode = 1000;
         _websocketCloseReason = $"Discord asked for a reconnection.";

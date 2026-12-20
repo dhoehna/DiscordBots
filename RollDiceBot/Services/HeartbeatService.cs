@@ -19,11 +19,14 @@ internal class HeartbeatService : IResponseHandler
 
     private readonly MessagingService _messagingService;
 
-    public HeartbeatService(BotStateService botState, MessagingService messagingService)
+    private readonly LoggingService _loggingService;
+
+    public HeartbeatService(BotStateService botState, MessagingService messagingService, LoggingService loggingService)
     {
         _heartbeatTimer.AutoReset = true;
         _botState = botState;
         _messagingService = messagingService;
+        _loggingService = loggingService;
     }
 
     private void SendHeartbeatMessage()
@@ -33,12 +36,17 @@ internal class HeartbeatService : IResponseHandler
             _acksToWaitFor++;
         }
 
-        Console.WriteLine("Sending heartbeat");
+        _loggingService.LogMessage("Sending heartbeat");
         var heartbeatRequest = new HeartbeatRequest();
         heartbeatRequest.SetSequenceNumber(_botState.GetSequenceNumber());
 
-        var heartbeatRequestAsJson = JsonConvert.SerializeObject(heartbeatRequest)
-            ?? throw new Exception($"{nameof(HeartbeatService)} can not serialize {nameof(HeartbeatRequest)}");
+        var heartbeatRequestAsJson = JsonConvert.SerializeObject(heartbeatRequest);
+
+        if(heartbeatRequestAsJson is null)
+        {
+            _loggingService.LogException($"{nameof(HeartbeatService)} can not serialize {nameof(HeartbeatRequest)}");
+            return;
+        }
 
         _messagingService.SendMessage(heartbeatRequestAsJson);
     }
@@ -61,15 +69,21 @@ internal class HeartbeatService : IResponseHandler
                 HandleHeartbeatAck(message);
                 break;
             default:
-                throw new Exception($"{nameof(HeartbeatService)} does not know how to handle opcode {opCode}");
+                _loggingService.LogException($"{nameof(HeartbeatService)} does not know how to handle opcode {opCode}");
+                break;
         }
     }
 
     private void HandleHeartbeatInterval(string message)
     {
-        Console.WriteLine("Got the heartbeat interval");
-        var heartbeat = JsonConvert.DeserializeObject<HeartbeatIntervalResponse>(message)
-            ?? throw new Exception($"Unable to deserialize {message} into {nameof(HeartbeatIntervalResponse)}");
+        _loggingService.LogMessage("Got the heartbeat interval");
+        var heartbeat = JsonConvert.DeserializeObject<HeartbeatIntervalResponse>(message);
+
+        if(heartbeat is null)
+        {
+            _loggingService.LogException($"Unable to deserialize {message} into {nameof(HeartbeatIntervalResponse)}");
+        }
+
         _heartbeatTimer.Interval = heartbeat.HeartbeatInterval.TotalMilliseconds;
         _heartbeatTimer.Start();
     }
@@ -80,13 +94,13 @@ internal class HeartbeatService : IResponseHandler
         {
             if(_acksToWaitFor <= 0)
             {
-                throw new Exception("Recived a heartbeat ack when one was not expected");
+                _loggingService.LogException("Recived a heartbeat ack when one was not expected");
             }
 
             _acksToWaitFor--;
         }
 
-        Console.WriteLine($"Got heartbeat ack.  Waiting for {_acksToWaitFor} more ack.");
+        _loggingService.LogMessage($"Got heartbeat ack.  Waiting for {_acksToWaitFor} more ack.");
     }
 
     public List<int> HandledOpCodes()

@@ -19,6 +19,8 @@ public class Bot
 
     private readonly string _botToken;
 
+    private readonly LoggingService _loggingService;
+
     public Task? ReadingTask { get; private set; }
 
     public Task? SendingTask { get; private set; }
@@ -26,11 +28,12 @@ public class Bot
     public Bot(string wssConnectionString, string botToken)
     {
         _botToken = botToken;
-        _botState = new BotStateService(_botToken);
-        _connectionState = new ConnectionService(wssConnectionString, _botState);
-        _messagingService = new(_connectionState, _responseHandlers);
+        _loggingService = new LoggingService();
+        _botState = new BotStateService(_botToken, _loggingService);
+        _connectionState = new ConnectionService(wssConnectionString, _botState, _loggingService);
+        _messagingService = new(_connectionState, _responseHandlers, _loggingService);
 
-        _heartbeat = new HeartbeatService(_botState, _messagingService);
+        _heartbeat = new HeartbeatService(_botState, _messagingService, _loggingService);
         _heartbeat.HeartbeatEstablished += EstablishIdentity;
 
         foreach (var handledOpCode in _heartbeat.HandledOpCodes())
@@ -98,11 +101,17 @@ public class Bot
 
     internal void EstablishIdentity()
     {
-        Console.WriteLine("Sending identity");
+        _loggingService.LogMessage("Sending identity");
         var identityRequest = new IdentityRequest();
         identityRequest.SetToken(_botToken);
-        var identityRequestAsJson = JsonConvert.SerializeObject(identityRequest)
-            ?? throw new Exception($"Unable to serialize {nameof(IdentityRequest)}");
+        var identityRequestAsJson = JsonConvert.SerializeObject(identityRequest);
+
+        if(identityRequestAsJson is null)
+        {
+            _loggingService.LogException($"Unable to serialize {nameof(IdentityRequest)}");
+            return;
+        }
+
         _messagingService.SendMessage(identityRequestAsJson);
     }
 
@@ -112,8 +121,14 @@ public class Bot
         if (_connectionState.IsConnected)
         {
             var gatewayResume = new GatewayResumeRequest(_botState.SessionId, _botState.GetSequenceNumber());
-            var gateWayResumeAsJson = JsonConvert.SerializeObject(gatewayResume)
-                ?? throw new Exception($"{nameof(ConnectionService)} is unable to serialize a GatewayResumeRequest");
+            var gateWayResumeAsJson = JsonConvert.SerializeObject(gatewayResume);
+
+            if(gateWayResumeAsJson is null)
+            {
+                _loggingService.LogException($"{nameof(ConnectionService)} is unable to serialize a GatewayResumeRequest");
+                return;
+            }
+
             _messagingService.SendMessage(gateWayResumeAsJson);
         }
     }

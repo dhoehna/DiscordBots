@@ -17,16 +17,20 @@ internal class MessagingService
 
     private readonly ConnectionService _connectionState;
 
+    private readonly LoggingService _loggingService;
+
     public bool IsSending { get; private set; } = false;
 
     public bool IsReceiving { get; private set; } = false;
 
     public MessagingService(
         ConnectionService connectionState,
-        Dictionary<int, IResponseHandler> responseHandlers)
+        Dictionary<int, IResponseHandler> responseHandlers,
+        LoggingService loggingService)
     {
         _connectionState = connectionState;
         _responseHandlers = responseHandlers;
+        _loggingService = loggingService;
     }
 
     public Task StartSending()
@@ -68,7 +72,7 @@ internal class MessagingService
                 }
             }
 
-            if(_messagesToSend.IsEmpty)
+            if (_messagesToSend.IsEmpty)
             {
                 await Task.Delay(1000);
             }
@@ -83,19 +87,36 @@ internal class MessagingService
         while (IsReceiving)
         {
             var resultAndMessage = await GetWholeMessage();
-            var result = resultAndMessage.Item1
-                ?? throw new Exception("Result type is null.");
+            var result = resultAndMessage.Item1;
+
+            if (result is null)
+            {
+                _loggingService.LogException("Result type is null");
+                return;
+            }
 
             if (result.MessageType == WebSocketMessageType.Text)
             {
                 var message = resultAndMessage.Item2;
-                Console.WriteLine("Got a message!");
-                Console.WriteLine(message);
-                var messageAsJson = JObject.Parse(message)
-                    ?? throw new Exception($"Unable to parse {message} in to Json.");
-                var opCode = messageAsJson["op"]?.Value<int>()
-                    ?? throw new Exception($"Message {message} does not have an opcode");
-                _responseHandlers[opCode].HandleMessage(opCode, message);
+                _loggingService.LogMessage("Got a message!");
+                _loggingService.LogMessage(message);
+                var messageAsJson = JObject.Parse(message);
+
+                if (messageAsJson is null)
+                {
+                    _loggingService.LogException($"Unable to parse {message} in to Json.");
+                    return;
+                }
+
+                var opCode = messageAsJson["op"]?.Value<int>();
+
+                if (opCode is null)
+                {
+                    _loggingService.LogException($"Message {message} does not have an opcode");
+                    return;
+                }
+
+                _responseHandlers[opCode.Value].HandleMessage(opCode.Value, message);
             }
             else if (result.MessageType == WebSocketMessageType.Close)
             {

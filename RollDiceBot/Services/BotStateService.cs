@@ -15,6 +15,8 @@ internal class BotStateService : IResponseHandler
 
     private readonly string _botToken;
 
+    private readonly LoggingService _loggingService;
+
     public string SessionId { get; set; } = string.Empty;
 
     public string ResumeGatewayUrl { get; set; } = string.Empty;
@@ -35,9 +37,10 @@ internal class BotStateService : IResponseHandler
         }
     }
 
-    public BotStateService(string botToken)
+    public BotStateService(string botToken, LoggingService loggingService)
     {
         _botToken = botToken;
+        _loggingService = loggingService;
     }
 
     public List<int> HandledOpCodes()
@@ -53,14 +56,21 @@ internal class BotStateService : IResponseHandler
                 HandleGatewayEvent(message);
                 break;
             default:
-                throw new Exception($"{nameof(BotStateService)} does not know how to handle opcode {opcode}");
+                var errorMessage = $"{nameof(BotStateService)} does not know how to handle opcode {opcode}";
+                _loggingService.LogException(errorMessage);
+                break;
         }
     }
 
     private void HandleGatewayEvent(string message)
     {
-        var eventType = JObject.Parse(message)?["t"]?.Value<string>()
-            ?? throw new Exception($"Unable to get the event type");
+        var eventType = JObject.Parse(message)?["t"]?.Value<string>();
+
+        if(eventType is null)
+        {
+            _loggingService.LogException($"{nameof(BotStateService)} unable to get the event type.");
+            return;
+        }
 
         switch (eventType)
         {
@@ -74,26 +84,37 @@ internal class BotStateService : IResponseHandler
                 HandleRollDiceEvent(message);
                 break;
             default:
-                Console.WriteLine($"Will not handle event {eventType}");
+                _loggingService.LogMessage($"{nameof(BotStateService)} got event {eventType} and will not handle it because no handler is defined.");
                 break;
         }
     }
 
     private void HandleReadyEvent(string message)
     {
-        Console.WriteLine("Got a READY event");
-        var readyResponse = JsonConvert.DeserializeObject<ReadyResponse>(message)
-            ?? throw new Exception($"{nameof(ReadyResponse)} is unable to parse this gateway message");
-        SetSequenceNumber(readyResponse.SequenceNumber);
+        _loggingService.LogMessage("Got a READY event");
+        var readyResponse = JsonConvert.DeserializeObject<ReadyResponse>(message);
+
+        if(readyResponse is null)
+        {
+            _loggingService.LogException($"{nameof(ReadyResponse)} is unable to parse this gateway message");
+            return;
+        }
+
+        SetSequenceNumber(readyResponse!.SequenceNumber);
         SessionId = readyResponse.ReadyData.SessionId;
         ResumeGatewayUrl = readyResponse.ReadyData.ResumeGatewayUrl + "/?v=10&encoding=json";
     }
 
     private void HandleRollDiceEvent(string message)
     {
-        Console.WriteLine("Got a roll dice interaction!");
-        var rollDice = JsonConvert.DeserializeObject<RollDice>(message)
-            ?? throw new Exception($"unable to deserialize the message into a {nameof(RollDice)}");
+        _loggingService.LogMessage("Got a roll dice interaction!");
+        var rollDice = JsonConvert.DeserializeObject<RollDice>(message);
+
+        if(rollDice is null)
+        {
+            _loggingService.LogException($"unable to deserialize the message into a {nameof(RollDice)}");
+            return;
+        }
 
         if(rollDice.NumberOfDice < 1)
         {
@@ -135,14 +156,19 @@ internal class BotStateService : IResponseHandler
 
         var client = new HttpClient();
         var commandString = $"https://discord.com/api/v10/interactions/{interactionId}/{interactionToken}/callback";
-        var content = JsonConvert.SerializeObject(rollDiceReply)
-            ?? throw new Exception($"Unable to serialize {nameof(RollDiceReply)}");
+        var content = JsonConvert.SerializeObject(rollDiceReply);
+
+        if(content is null)
+        {
+            _loggingService.LogException($"Unable to serialize {nameof(RollDiceReply)}");
+            return;
+        }
 
         var request = new HttpRequestMessage(HttpMethod.Post, commandString);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bot", _botToken);
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
         var interactionResponse = client.SendAsync(request).Result;
         var responseBody = interactionResponse.Content.ReadAsStringAsync().Result;
-        Console.WriteLine($"Interaction response: {responseBody}");
+        _loggingService.LogMessage($"Interaction response: {responseBody}");
     }
 }
