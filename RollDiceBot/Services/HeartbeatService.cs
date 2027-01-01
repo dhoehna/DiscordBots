@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using RollDiceBot.HeartbeatObjects;
+using Serilog;
 
 namespace RollDiceBot.Services;
 
@@ -19,14 +20,17 @@ internal class HeartbeatService : IResponseHandler
 
     private readonly MessagingService _messagingService;
 
-    private readonly LoggingService _loggingService;
+    private readonly ILogger _logger;
 
-    public HeartbeatService(BotStateService botState, MessagingService messagingService, LoggingService loggingService)
+    public HeartbeatService(
+        BotStateService botState,
+        MessagingService messagingService,
+        ILogger logger)
     {
         _heartbeatTimer.AutoReset = true;
         _botState = botState;
         _messagingService = messagingService;
-        _loggingService = loggingService;
+        _logger = logger;
     }
 
     private void SendHeartbeatMessage()
@@ -36,7 +40,7 @@ internal class HeartbeatService : IResponseHandler
             _acksToWaitFor++;
         }
 
-        _loggingService.LogMessage("Sending heartbeat");
+        _logger.Information("Sending heartbeat");
         var heartbeatRequest = new HeartbeatRequest();
         heartbeatRequest.SetSequenceNumber(_botState.GetSequenceNumber());
 
@@ -44,7 +48,7 @@ internal class HeartbeatService : IResponseHandler
 
         if(heartbeatRequestAsJson is null)
         {
-            _loggingService.LogException($"{nameof(HeartbeatService)} can not serialize {nameof(HeartbeatRequest)}");
+            _logger.Error($"{nameof(HeartbeatService)} can not serialize {nameof(HeartbeatRequest)}");
             return;
         }
 
@@ -63,25 +67,27 @@ internal class HeartbeatService : IResponseHandler
                 // and is sent only when connecting.
                 // However, I do not think sending a second identity request would hurt anything.
                 HandleHeartbeatInterval(message);
+                SendHeartbeatMessage();
                 HeartbeatEstablished?.Invoke();
                 break;
             case 11:
                 HandleHeartbeatAck(message);
                 break;
             default:
-                _loggingService.LogException($"{nameof(HeartbeatService)} does not know how to handle opcode {opCode}");
+                _logger.Error($"{nameof(HeartbeatService)} does not know how to handle opcode {opCode}");
                 break;
         }
     }
 
     private void HandleHeartbeatInterval(string message)
     {
-        _loggingService.LogMessage("Got the heartbeat interval");
+        _logger.Information("Got the heartbeat interval");
         var heartbeat = JsonConvert.DeserializeObject<HeartbeatIntervalResponse>(message);
 
         if(heartbeat is null)
         {
-            _loggingService.LogException($"Unable to deserialize {message} into {nameof(HeartbeatIntervalResponse)}");
+            _logger.Error($"Unable to deserialize {message} into {nameof(HeartbeatIntervalResponse)}");
+            return;
         }
 
         _heartbeatTimer.Interval = heartbeat.HeartbeatInterval.TotalMilliseconds;
@@ -94,13 +100,13 @@ internal class HeartbeatService : IResponseHandler
         {
             if(_acksToWaitFor <= 0)
             {
-                _loggingService.LogException("Recived a heartbeat ack when one was not expected");
+                _logger.Error("Recived a heartbeat ack when one was not expected");
             }
 
             _acksToWaitFor--;
         }
 
-        _loggingService.LogMessage($"Got heartbeat ack.  Waiting for {_acksToWaitFor} more ack.");
+        _logger.Information($"Got heartbeat ack.  Waiting for {_acksToWaitFor} more ack.");
     }
 
     public List<int> HandledOpCodes()

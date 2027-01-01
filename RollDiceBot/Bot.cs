@@ -2,6 +2,7 @@
 using RollDiceBot.GatewayObjects;
 using RollDiceBot.IdentityObjects;
 using RollDiceBot.Services;
+using Serilog;
 
 namespace RollDiceBot;
 
@@ -19,21 +20,21 @@ public class Bot
 
     private readonly string _botToken;
 
-    private readonly LoggingService _loggingService;
+    private readonly ILogger _logger;
 
     public Task? ReadingTask { get; private set; }
 
     public Task? SendingTask { get; private set; }
 
-    public Bot(string wssConnectionString, string botToken)
+    public Bot(string wssConnectionString, string botToken, ILogger logger)
     {
+        _logger = logger;
         _botToken = botToken;
-        _loggingService = new LoggingService();
-        _botState = new BotStateService(_botToken, _loggingService);
-        _connectionState = new ConnectionService(wssConnectionString, _botState, _loggingService);
-        _messagingService = new(_connectionState, _responseHandlers, _loggingService);
+        _botState = new BotStateService(_botToken, logger);
+        _connectionState = new ConnectionService(wssConnectionString, _botState, logger);
+        _messagingService = new(_connectionState, _responseHandlers, logger);
 
-        _heartbeat = new HeartbeatService(_botState, _messagingService, _loggingService);
+        _heartbeat = new HeartbeatService(_botState, _messagingService, logger);
         _heartbeat.HeartbeatEstablished += EstablishIdentity;
 
         foreach (var handledOpCode in _heartbeat.HandledOpCodes())
@@ -54,6 +55,7 @@ public class Bot
 
     public async Task Connect()
     {
+        _logger.Information("Connecting from bot");
         await _connectionState.Connect();
     }
 
@@ -101,14 +103,14 @@ public class Bot
 
     internal void EstablishIdentity()
     {
-        _loggingService.LogMessage("Sending identity");
+        _logger.Information("Sending identity");
         var identityRequest = new IdentityRequest();
         identityRequest.SetToken(_botToken);
         var identityRequestAsJson = JsonConvert.SerializeObject(identityRequest);
 
         if(identityRequestAsJson is null)
         {
-            _loggingService.LogException($"Unable to serialize {nameof(IdentityRequest)}");
+            _logger.Error($"Unable to serialize {nameof(IdentityRequest)}");
             return;
         }
 
@@ -125,7 +127,7 @@ public class Bot
 
             if(gateWayResumeAsJson is null)
             {
-                _loggingService.LogException($"{nameof(ConnectionService)} is unable to serialize a GatewayResumeRequest");
+                _logger.Error($"{nameof(ConnectionService)} is unable to serialize a GatewayResumeRequest");
                 return;
             }
 

@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json.Linq;
+using Serilog;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
@@ -17,7 +18,7 @@ internal class MessagingService
 
     private readonly ConnectionService _connectionState;
 
-    private readonly LoggingService _loggingService;
+    private readonly ILogger _logger;
 
     public bool IsSending { get; private set; } = false;
 
@@ -26,11 +27,11 @@ internal class MessagingService
     public MessagingService(
         ConnectionService connectionState,
         Dictionary<int, IResponseHandler> responseHandlers,
-        LoggingService loggingService)
+        ILogger logger)
     {
         _connectionState = connectionState;
         _responseHandlers = responseHandlers;
-        _loggingService = loggingService;
+        _logger = logger;
     }
 
     public Task StartSending()
@@ -91,20 +92,20 @@ internal class MessagingService
 
             if (result is null)
             {
-                _loggingService.LogException("Result type is null");
+                _logger.Error("Result type is null");
                 return;
             }
 
             if (result.MessageType == WebSocketMessageType.Text)
             {
                 var message = resultAndMessage.Item2;
-                _loggingService.LogMessage("Got a message!");
-                _loggingService.LogMessage(message);
+                _logger.Information("Got a message!");
+                _logger.Information(message);
                 var messageAsJson = JObject.Parse(message);
 
                 if (messageAsJson is null)
                 {
-                    _loggingService.LogException($"Unable to parse {message} in to Json.");
+                    _logger.Error($"Unable to parse {message} in to Json.");
                     return;
                 }
 
@@ -112,7 +113,7 @@ internal class MessagingService
 
                 if (opCode is null)
                 {
-                    _loggingService.LogException($"Message {message} does not have an opcode");
+                    _logger.Error($"Message {message} does not have an opcode");
                     return;
                 }
 
@@ -120,9 +121,9 @@ internal class MessagingService
             }
             else if (result.MessageType == WebSocketMessageType.Close)
             {
-                _connectionState.ConnectionClosed(result);
                 StopReading();
                 StopSending();
+                _connectionState.ConnectionClosed(result);
             }
         }
     }

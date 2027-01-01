@@ -2,6 +2,7 @@
 using Newtonsoft.Json.Linq;
 using RollDiceBot.GatewayObjects;
 using RollDiceBot.RollDiceObjects;
+using Serilog;
 using System.Net.Http.Headers;
 using System.Text;
 
@@ -15,7 +16,7 @@ internal class BotStateService : IResponseHandler
 
     private readonly string _botToken;
 
-    private readonly LoggingService _loggingService;
+    private readonly ILogger _logger;
 
     public string SessionId { get; set; } = string.Empty;
 
@@ -37,10 +38,10 @@ internal class BotStateService : IResponseHandler
         }
     }
 
-    public BotStateService(string botToken, LoggingService loggingService)
+    public BotStateService(string botToken, ILogger logger)
     {
         _botToken = botToken;
-        _loggingService = loggingService;
+        _logger = logger;
     }
 
     public List<int> HandledOpCodes()
@@ -57,7 +58,7 @@ internal class BotStateService : IResponseHandler
                 break;
             default:
                 var errorMessage = $"{nameof(BotStateService)} does not know how to handle opcode {opcode}";
-                _loggingService.LogException(errorMessage);
+                _logger.Error(errorMessage);
                 break;
         }
     }
@@ -68,7 +69,7 @@ internal class BotStateService : IResponseHandler
 
         if(eventType is null)
         {
-            _loggingService.LogException($"{nameof(BotStateService)} unable to get the event type.");
+            _logger.Error($"{nameof(BotStateService)} unable to get the event type.");
             return;
         }
 
@@ -78,25 +79,25 @@ internal class BotStateService : IResponseHandler
                 HandleReadyEvent(message);
                 break;
             case ("RESUMED"):
-                Console.WriteLine("Got a RESUMED event");
+                _logger.Information("Got a RESUMED event");
                 break;
             case ("INTERACTION_CREATE"):
                 HandleRollDiceEvent(message);
                 break;
             default:
-                _loggingService.LogMessage($"{nameof(BotStateService)} got event {eventType} and will not handle it because no handler is defined.");
+                _logger.Error($"{nameof(BotStateService)} got event {eventType} and will not handle it because no handler is defined.");
                 break;
         }
     }
 
     private void HandleReadyEvent(string message)
     {
-        _loggingService.LogMessage("Got a READY event");
+        _logger.Information("Got a READY event");
         var readyResponse = JsonConvert.DeserializeObject<ReadyResponse>(message);
 
         if(readyResponse is null)
         {
-            _loggingService.LogException($"{nameof(ReadyResponse)} is unable to parse this gateway message");
+            _logger.Error($"{nameof(ReadyResponse)} is unable to parse this gateway message");
             return;
         }
 
@@ -107,12 +108,12 @@ internal class BotStateService : IResponseHandler
 
     private void HandleRollDiceEvent(string message)
     {
-        _loggingService.LogMessage("Got a roll dice interaction!");
+        _logger.Information("Got a roll dice interaction!");
         var rollDice = JsonConvert.DeserializeObject<RollDice>(message);
 
         if(rollDice is null)
         {
-            _loggingService.LogException($"unable to deserialize the message into a {nameof(RollDice)}");
+            _logger.Error($"unable to deserialize the message into a {nameof(RollDice)}");
             return;
         }
 
@@ -145,7 +146,7 @@ internal class BotStateService : IResponseHandler
         }
 
         var rollingResults = rollDice.RollTheDice();
-        var rollResultMessage = $"You rolled {string.Join(", ", rollingResults)}.\nSum: {rollingResults.Sum()}";
+        var rollResultMessage = $"You rolled {rollDice.NumberOfDice}D{rollDice.NumberOfSides}.  Results: {string.Join(", ", rollingResults)}.\nSum: {rollingResults.Sum()}";
         RespondToInteraction(rollResultMessage, rollDice.InteractionId, rollDice.InteractionToken);
     }
 
@@ -160,7 +161,7 @@ internal class BotStateService : IResponseHandler
 
         if(content is null)
         {
-            _loggingService.LogException($"Unable to serialize {nameof(RollDiceReply)}");
+            _logger.Error($"Unable to serialize {nameof(RollDiceReply)}");
             return;
         }
 
@@ -169,6 +170,6 @@ internal class BotStateService : IResponseHandler
         request.Content = new StringContent(content, Encoding.UTF8, "application/json");
         var interactionResponse = client.SendAsync(request).Result;
         var responseBody = interactionResponse.Content.ReadAsStringAsync().Result;
-        _loggingService.LogMessage($"Interaction response: {responseBody}");
+        _logger.Information($"Interaction response: {responseBody}");
     }
 }

@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Serilog;
 using System.Net.WebSockets;
 
 namespace RollDiceBot.Services;
@@ -23,16 +24,16 @@ internal class ConnectionService : IResponseHandler
 
     public CancellationToken CancellationToken { get; private set; } = new CancellationTokenSource().Token;
 
-    private readonly LoggingService _loggingService;
+    private readonly ILogger _logger;
 
     public ConnectionService(
         string wssConnectionString,
         BotStateService botState,
-        LoggingService loggingService)
+        ILogger logger)
     {
         _wssConnectionString = wssConnectionString;
         _botState = botState;
-        _loggingService = loggingService;
+        _logger = logger;
     }
 
     public List<int> HandledOpCodes()
@@ -52,19 +53,21 @@ internal class ConnectionService : IResponseHandler
 
     public void Disconnect(string reason)
     {
-        IsConnected = false;
-        CanResume = false;
-        _loggingService.LogMessage($"Disconnecting because {reason}");
+        _logger.Information($"Disconnecting because {reason}");
         DiscordConnection.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken).Wait();
+        DiscordConnection.Dispose();
+        DiscordConnection = new();
     }
 
     public async Task Connect()
     {
+        _logger.Information("In async connect from ConnectionService");
         await Connect(_wssConnectionString);
     }
 
     internal async Task Connect(string wssLocation)
     {
+        _logger.Information($"Connecting with wss location of: {wssLocation}");
         CanResume = false;
         IsConnected = false;
 
@@ -80,7 +83,7 @@ internal class ConnectionService : IResponseHandler
 
         if (timesWaited >= interationsToWait)
         {
-            _loggingService.LogException("Unable to connect to server");
+            _logger.Error("Unable to connect to server");
             return;
         }
 
@@ -89,6 +92,7 @@ internal class ConnectionService : IResponseHandler
 
     public async Task TryResume()
     {
+        _logger.Information("In TryResume");
         Connect(_botState.ResumeGatewayUrl).Wait();
     }
 
@@ -108,9 +112,6 @@ internal class ConnectionService : IResponseHandler
             CanResume = false;
         }
 
-        // Technically the socket could still be open and receive a Reconnect request.
-        // While that does leave the websocket open, better to say it is closed since
-        // all actions need to stop for the resume.
         IsConnected = false;
     }
 
@@ -125,29 +126,28 @@ internal class ConnectionService : IResponseHandler
                 HandleInvalidSessionRequest(message);
                 break;
             default:
-                _loggingService.LogException($"{nameof(HandleMessage)} does not know how to handle opcode {opcode}");
+                _logger.Error($"{nameof(HandleMessage)} does not know how to handle opcode {opcode}");
                 break;
         }
     }
 
     private void HandleReconnectRequest(string message)
     {
-        _loggingService.LogMessage("Got a request to reconnect.");
+        _logger.Information("Got a request to reconnect.");
         CanResume = true;
         _websocketCloseCode = 1000;
         _websocketCloseReason = $"Discord asked for a reconnection.";
-        DiscordConnection.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken);
         IsConnected = false;
     }
 
     private void HandleInvalidSessionRequest(string message)
     {
-        _loggingService.LogMessage("Got an invalid session.");
+        _logger.Information("Got an invalid session.");
         var invalidSessionRequest = JsonConvert.DeserializeObject<ReconnectObjects.InvalidSession>(message);
 
         if(invalidSessionRequest is null)
         {
-            _loggingService.LogException($"{nameof(ConnectionService)} can not deserialize the invalid session message");
+            _logger.Error($"{nameof(ConnectionService)} can not deserialize the invalid session message");
             return;
         }
 
